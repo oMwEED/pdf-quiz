@@ -16,7 +16,7 @@ def test_upload_to_score(monkeypatch):
     at.run()
     press("交卷")
     assert at.metric[0].value == "0 / 5"
-    assert any("教材第 5 頁" in t.value for t in at.text)
+    assert any("來源：lesson.pdf · 第 5 頁" in t.value for t in at.text)
 
 
 def test_shortage_does_not_release_questions(monkeypatch):

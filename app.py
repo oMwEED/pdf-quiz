@@ -1,12 +1,31 @@
 import re
+from hashlib import sha256
 import streamlit as st
 from collections import Counter
 from src.grading import grade
 from src.demo import DIRECTORY, DemoClient
 from src.llm_client import CompatibleClient, ServiceError, read_settings, DEFAULT_MODEL, OPENROUTER_URL, OPENAI_URL
 from src.repair import generate
-from src.pdf_reader import read_pages
-from src.content_selector import chunks
+from src.pdf_reader import read_documents, read_pages
+from src.content_selector import chunks, document_chunks
+
+
+def escape_markdown(value):
+    return re.sub(r"([\\`*_[\]()<>!|~$#{}+.>-])", r"\\\1", value)
+
+
+def parse_pages(value, length):
+    pages = set()
+    for token in value.split(","):
+        match = re.fullmatch(r"\s*(\d+)(?:\s*-\s*(\d+))?\s*", token)
+        if not match:
+            raise ValueError("請輸入有效頁碼，例如 1-3, 5。")
+        first = int(match[1])
+        last = int(match[2] or first)
+        if not 1 <= first <= last <= length:
+            raise ValueError("請確認起迄頁碼。")
+        pages.update(range(first, last + 1))
+    return sorted(pages)
 
 
 def reset_attempt():
@@ -41,7 +60,7 @@ def quality_view(report):
 def quiz_view():
     state = st.session_state
     questions = state.quiz.questions
-    st.subheader(state.material)
+    st.subheader(escape_markdown(state.material))
     if state.submitted:
         correct, total, percent = grade(questions, state.answers)
         st.header("成績與解析")
@@ -57,7 +76,11 @@ def quiz_view():
                 st.text(q.stem)
                 st.text(f"你的答案：{labels.get(state.answers.get(q.id), '未作答')}｜正確答案：{labels[q.correct_answer]}")
                 st.text("解析：" + q.explanation)
-                st.text(f"教材第 {q.source_page} 頁：{q.evidence_quote}")
+                if q.source_file:
+                    st.text(f"來源：{q.source_file} · 第 {q.source_page} 頁")
+                    st.text(q.evidence_quote)
+                else:
+                    st.text(f"教材第 {q.source_page} 頁：{q.evidence_quote}")
         st.button("重新作答", on_click=reset_attempt)
         if st.button("產生新題目"):
             state.pop("quality", None)
@@ -129,29 +152,41 @@ def main():
     st.title("AI 智慧練習題生成系統")
     st.write("上傳講義，依教材練習並查看解析。")
     with st.sidebar:
-        upload = st.file_uploader("上傳文字型 PDF", type=["pdf"])
-        identity = getattr(upload, "file_id", None)
+        uploads = st.file_uploader("上傳文字型 PDF", type=["pdf"], accept_multiple_files=True)
+        identity = tuple((f.name, sha256(f.getbuffer()).digest()) for f in uploads)
         if st.session_state.get("upload_id") != identity:
-            if st.session_state.get("quiz_source") != "demo":
-                st.session_state.pop("quiz", None)
-                st.session_state.pop("quality", None)
-            st.session_state.pop("pages", None)
+            if st.session_state.get("quiz_source") == "upload":
+                for key in ("quiz", "quality", "material", "quiz_source"):
+                    st.session_state.pop(key, None)
+                reset_attempt()
+            st.session_state.pop("documents", None)
             st.session_state.pop("notice", None)
             st.session_state.upload_id = identity
         parts = []
-        if upload is not None:
+        if uploads:
             try:
-                if "pages" not in st.session_state:
-                    st.session_state.pages = read_pages(upload.getvalue())
-                pages = st.session_state.pages
-                st.write(f"{upload.name} · {len(pages)} 頁 · {sum(map(len, pages))} 字")
-                first, last = 1, len(pages)
-                if st.radio("出題範圍", ["整份講義", "指定頁碼"]) == "指定頁碼":
-                    first = st.number_input("起始頁", 1, len(pages), 1)
-                    last = st.number_input("結束頁", 1, len(pages), len(pages))
-                parts = chunks(pages, first, last)
+                if "documents" not in st.session_state:
+                    st.session_state.documents = read_documents((f.name, f.getvalue()) for f in uploads)
+                documents = st.session_state.documents
+                all_label = "整份講義" if len(documents) == 1 else "全部上傳講義的全部頁數"
+                scope = st.radio("出題範圍", [all_label, "指定頁碼", "不連續頁碼"])
+                selected = None
+                numbers = None
+                if scope != all_label:
+                    selected = (next(iter(documents)) if len(documents) == 1
+                                else st.selectbox("選擇講義", list(documents)))
+                    length = len(documents[selected])
+                    if scope == "指定頁碼":
+                        first = st.number_input("起始頁", 1, length, 1)
+                        last = st.number_input("結束頁", 1, length, length)
+                        if first > last:
+                            raise ValueError("請確認起迄頁碼。")
+                        numbers = range(first, last + 1)
+                    else:
+                        numbers = parse_pages(st.text_input("頁碼範圍（例如 1-3, 5）", "1"), length)
+                parts = document_chunks(documents, selected, numbers)
             except ValueError as exc:
-                st.error(str(exc))
+                st.error(escape_markdown(str(exc)))
         kind = st.selectbox("題型", ["單選題", "是非題", "混合"])
         level = st.selectbox("難度", ["簡單", "普通", "困難"], index=1)
         count = st.selectbox("題數", [5, 10, 15, 20])
@@ -164,7 +199,7 @@ def main():
         st.session_state.job = "demo" if demo else "live"
         st.session_state.pop("notice", None)
         st.rerun()
-    if upload is None and not job and "quiz" not in st.session_state:
+    if not uploads and not job and "quiz" not in st.session_state:
         st.info("尚未上傳講義")
     if st.session_state.get("quiz_source") == "demo" and "quiz" in st.session_state:
         st.sidebar.info("目前使用離線展示教材")
@@ -173,7 +208,13 @@ def main():
         st.write("1. 上傳文字型 PDF 並選擇頁碼。\n2. 設定題型、難度及題數，再產生題目。\n3. 逐題作答，交卷查看解析。")
     if parts and "quiz" not in st.session_state:
         st.subheader("教材擷取摘要")
-        st.text(f"共 {len(pages)} 頁 · 選取第 {first} 至 {last} 頁 · {len(parts)} 個文字區塊")
+        st.text(f"共 {len(documents)} 份講義 · {len(parts)} 個文字區塊")
+        if selected is not None:
+            page_label = (f"{numbers.start} 至 {numbers.stop - 1}" if isinstance(numbers, range)
+                          else "、".join(map(str, numbers)))
+            st.text(f"出題範圍：{selected} · 第 {page_label} 頁")
+        for name, pages in documents.items():
+            st.text(f"{name} · {len(pages)} 頁")
         st.text(parts[0].text[:180])
         st.caption("每題擷取一段教材，長講義可能僅涵蓋部分內容。產生及審查會呼叫模型並可能產生費用。")
     if job:
@@ -184,7 +225,7 @@ def main():
         def progress(number, total, stage, report):
             status.progress((number-1)/total, text=f"正在產生與審查第 {number} / {total} 題：{stage} · 已通過 {len(report.questions)} 題")
         try:
-            if not demo and (upload is None or not parts):
+            if not demo and (not uploads or not parts):
                 raise ServiceError("請先上傳可讀取的講義並確認頁碼。")
             if not demo and invalid_url:
                 raise ServiceError("請填入完整的 HTTPS 自訂端點網址。")
@@ -202,7 +243,7 @@ def main():
                 st.session_state.notice = f"通過 {len(result.questions)} 題，缺少 {result.excluded} 題。請調整頁碼或重新產生。"
             else:
                 st.session_state.quiz = result
-                st.session_state.material = "離線展示 · 統計學入門（模擬模型）" if demo else upload.name
+                st.session_state.material = "離線展示 · 統計學入門（模擬模型）" if demo else selected or "、".join(documents)
                 reset_attempt()
         except ServiceError as exc:
             st.session_state.notice = str(exc)
@@ -218,7 +259,7 @@ def main():
         result = st.session_state.quiz
         st.caption(f"品質檢查完成 · 通過 {len(result.questions)} 題 · 修正 {sum(e['status']=='REVISE' for e in result.history)} 次 · 重生 {result.regenerated} 次")
         quiz_view()
-    elif upload is None:
+    elif not uploads:
         st.write("選擇講義與出題條件，完成練習後即可查看教材依據。")
 
 

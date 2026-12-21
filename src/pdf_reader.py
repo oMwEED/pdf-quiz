@@ -19,3 +19,31 @@ def read_pages(data: bytes) -> list[str]:
     if sum(len("".join(p.split())) for p in pages) < 10:
         raise ValueError("文字過少，可能是掃描 PDF，目前不支援 OCR。")
     return pages
+
+
+MAX_TOTAL_BYTES = 50 * 1024 * 1024
+
+
+def read_documents(files):
+    documents = {}
+    total_bytes = total_pages = 0
+    for name, data in files:
+        label = name
+        serial = 1
+        while label in documents:
+            serial += 1
+            label = f"{name} ({serial})"
+        try:
+            if len(data) > MAX_BYTES:
+                raise ValueError("PDF 超過 20 MB，請縮小檔案。")
+            total_bytes += len(data)
+            if total_bytes > MAX_TOTAL_BYTES:
+                raise ValueError("上傳總大小超過 50 MB。")
+            pages = read_pages(data)
+            total_pages += len(pages)
+            if total_pages > MAX_PAGES:
+                raise ValueError("上傳講義合計超過 500 頁。")
+            documents[label] = pages
+        except ValueError as exc:
+            raise ValueError(f"{label}：{exc}") from exc
+    return documents

@@ -24,5 +24,6 @@ class Question(Record):
     correct_answer: str
     explanation: str
     source_chunk_id: str
+    source_file: str | None = None
     source_page: int = Field(ge=1)
     evidence_quote: str

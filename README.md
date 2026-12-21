@@ -101,3 +101,8 @@ Copy-Item .env.example .env
 | M3 | validators、proofreader、reviewer、repair 分別處理結構與來源、定位校對、獨立驗答及限次重驗。test_validators 與 test_repair_pipeline 覆蓋拒絕與排除 |
 | M4 | grading 與 app.py 管理作答、鎖定及分數，test_quiz_view 驗證換題、保留選項、交卷與重作 |
 | M5 | test_upload_flow 實際模擬上傳至交卷，test_acceptance 覆蓋三種題型、三種難度及四種題數，test_service 檢查缺金鑰、逾時、HTTP 故障與 JSON 格式 |
+
+
+### 多份 PDF 共同出題
+
+側欄可一次選取多份文字型 PDF，每檔上限 20 MB，合計上限 50 MB、500 頁。相同檔名會加上序號。預設輪流從各份講義選題，摘要會列出檔名、頁數與選取的區塊數。指定頁碼時請先選講義，可設定起迄頁或輸入不連續頁碼（例如 `1-3, 5`）。交卷後可依每題的來源檔名、原始頁碼與引文回查教材。變更上傳檔案會清除該次上傳測驗的作答，離線展示測驗可繼續作答。

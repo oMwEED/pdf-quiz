@@ -7,9 +7,16 @@ from .schemas import Question
 
 
 def slots(parts, kind, level, count):
+    groups = {}
+    for part in parts:
+        groups.setdefault(part.source_file, []).append(part)
+    sources = list(groups.values())
     for i in range(count):
+        source_index = i % len(sources)
+        group = sources[source_index]
+        quota = (count - 1 - source_index) // len(sources) + 1
         selected = ("single_choice", "true_false")[i % 2] if kind == "mixed" else kind
-        yield select_chunk(parts, i, count), selected, level, i + 1
+        yield select_chunk(group, i // len(sources), quota), selected, level, i + 1
 
 
 def candidate(client: Client, chunk, kind, level, number, previous, feedback=""):

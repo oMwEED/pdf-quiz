@@ -8,6 +8,16 @@ def normalize(text):
 
 
 def validate(raw, chunk, kind, level, previous):
+    if isinstance(raw, dict):
+        reported = raw.get("source_file")
+        if reported is None or (isinstance(reported, str) and not reported.strip()):
+            raw = dict(raw, source_file=chunk.source_file)
+        elif isinstance(reported, str) and chunk.source_file is not None:
+            basename = re.split(r"[/\\]", reported.strip())[-1].strip()
+            if reported == chunk.source_file or basename == chunk.source_file.strip():
+                raw = dict(raw, source_file=chunk.source_file)
+            else:
+                raise ValueError("來源檔名、頁碼、區塊或引文無法核對")
     q = Question.model_validate(raw)
     ids = [o.id for o in q.options]
     labels = [normalize(o.text) for o in q.options]
@@ -20,7 +30,7 @@ def validate(raw, chunk, kind, level, previous):
         raise ValueError("題目重複")
     if len("".join(q.evidence_quote.split())) < min(4, len("".join(chunk.text.split()))):
         raise ValueError("教材引文過短")
-    if (chunk.id != q.source_chunk_id or chunk.page != q.source_page or
+    if (q.source_file != chunk.source_file or chunk.id != q.source_chunk_id or chunk.page != q.source_page or
             normalize(q.evidence_quote) not in normalize(chunk.text)):
-        raise ValueError("來源頁碼、區塊或引文無法核對")
+        raise ValueError("來源檔名、頁碼、區塊或引文無法核對")
     return q
