@@ -1,8 +1,8 @@
 from dataclasses import dataclass, field
 from pydantic import ValidationError
 from .proofreader import corrected, proofread
-from .quiz_generator import candidate, slots
-from .reviewer import review
+from .quiz_generator import candidate, scheduled_slots, source_groups
+from .reviewer import UnclearQuestion, review
 from .validators import validate
 
 
@@ -18,7 +18,8 @@ class Report:
 def generate(client, parts, kind, level, count, progress=lambda stage, report: None, *, on_progress=None):
     report = Report()
     stems = []
-    for chunk, selected, difficulty, number in slots(parts, kind, level, count):
+    groups = source_groups(parts)
+    for chunk, selected, difficulty, number in scheduled_slots(groups, kind, level, count):
         def notify(stage):
             progress(stage, report)
             if on_progress:
@@ -61,6 +62,10 @@ def generate(client, parts, kind, level, count, progress=lambda stage, report: N
                 feedback = "資料結構不符" if isinstance(exc, ValidationError) else str(exc)
                 event.update(status="REJECT", reason=feedback)
                 raw = None
+                # Allow one correction on the original source before switching.
+                if attempt == 1 or isinstance(exc, UnclearQuestion):
+                    group = groups[chunk.source_file]
+                    chunk = group[(group.index(chunk) + 1) % len(group)]
             finally:
                 report.history.append(event)
         else:

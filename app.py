@@ -69,7 +69,17 @@ def quality_view(report):
 def quiz_view():
     state = st.session_state
     questions = state.quiz.questions
-    st.subheader(escape_markdown(state.material))
+    names = state.get("quiz_files", ())
+    if len(names) > 1:
+        st.subheader(f"多份講義測驗（共 {len(names)} 份 PDF）")
+        with st.expander(f"檢視本次出題講義清單（{len(names)} 份）"):
+            for name in names:
+                st.text(name)
+    elif names and len(names[0]) > 60:
+        st.subheader(escape_markdown(names[0][:59] + "…"))
+        st.caption(escape_markdown(names[0]))
+    else:
+        st.subheader(escape_markdown(names[0] if names else state.material))
     if state.submitted:
         correct, total, percent = grade(questions, state.answers)
         st.header("成績與解析")
@@ -176,7 +186,7 @@ def main():
         identity = tuple((f.name, sha256(f.getbuffer()).digest()) for f in uploads)
         if st.session_state.get("upload_id") != identity:
             if st.session_state.get("quiz_source") == "upload":
-                for key in ("quiz", "quality", "material", "quiz_source"):
+                for key in ("quiz", "quality", "material", "quiz_files", "quiz_source"):
                     st.session_state.pop(key, None)
                 reset_attempt()
             st.session_state.pop("documents", None)
@@ -263,7 +273,9 @@ def main():
                 st.session_state.notice = f"通過 {len(result.questions)} 題，缺少 {result.excluded} 題。請調整頁碼或重新產生。"
             else:
                 st.session_state.quiz = result
-                st.session_state.material = "離線展示 · 統計學入門（模擬模型）" if demo else selected or "、".join(documents)
+                st.session_state.quiz_files = [] if demo else [selected] if selected else list(documents)
+                if demo:
+                    st.session_state.material = "離線展示 · 統計學入門（模擬模型）"
                 reset_attempt()
         except ServiceError as exc:
             st.session_state.notice = str(exc)

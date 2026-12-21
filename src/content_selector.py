@@ -36,6 +36,33 @@ def chunks(pages, first, last, size=1800, *, source_file=None, file_index=None):
     return result
 
 
+_NON_CORE_HEADING = re.compile(
+    r"^(?:ref(?:erences?)?|bibliography|outline|agenda|table of contents|thank you|thanks|q\s*&\s*a|"
+    r"參考文獻|參考書目|參考資料|延伸閱讀|目錄|大綱|謝謝聆聽|問題與討論|copyright|版權聲明)"
+    r"(?:\s*[:：]|\s*$)", re.I,
+)
+_CITATION = re.compile(r"https?://\S+|ISBN[\s:\dXx-]*|(?:旗標|歐萊禮)\s*[A-Z]?\d*", re.I)
+
+
+def is_low_value_chunk(chunk):
+    lines = [line.strip() for line in chunk.text.splitlines() if line.strip()]
+    content = [line for line in lines if not line.isdecimal()]
+    if not content or _NON_CORE_HEADING.match(content[0]):
+        return True
+    remaining = _CITATION.sub("", chunk.text)
+    letters = sum(c.isalpha() for c in remaining)
+    if letters < 12:
+        return True
+    citation_lines = [line for line in content if _CITATION.search(line)]
+    if not citation_lines:
+        return False
+    # Long bibliographies can contain many letters across individual short entries.
+    all_entries = len(citation_lines) == len(content) and all(
+        sum(c.isalpha() for c in _CITATION.sub("", line)) < 60 for line in content
+    )
+    return all_entries or (len(citation_lines) * 2 >= len(content) and letters < 80)
+
+
 def select_chunk(parts, index, count):
     return parts[round(index * (len(parts) - 1) / max(count - 1, 1))]
 

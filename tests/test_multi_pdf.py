@@ -110,3 +110,39 @@ def test_single_file_limit_takes_priority(monkeypatch):
     monkeypatch.setattr(pdf_reader, "MAX_TOTAL_BYTES", 5)
     with pytest.raises(ValueError, match="big.pdf.*20 MB"):
         pdf_reader.read_documents([("big.pdf", b"123456")])
+
+
+def test_select_teaching_pages_and_fallback_per_file():
+    docs = {"slides": ["深度學習", "Outline\n梯度與最佳化", "Ref: 旗標F1315 https://example.org",
+                      "反向傳播利用鏈式法則逐層計算梯度，使梯度下降能調整模型參數。"],
+            "short": ["平均數", "中位數"]}
+    selected = [part.page for part, *_ in slots(document_chunks(docs), "mixed", "easy", 4)]
+    assert selected == [4, 1, 4, 2]
+
+
+def test_nine_long_names(monkeypatch):
+    from src import llm_client
+    from test_repair_pipeline import Reviewed
+    from test_ui_revision import press, start
+
+    monkeypatch.setattr(llm_client, "CompatibleClient", Reviewed)
+    app = start()
+    data = FILES[0].read_bytes()
+    names = [f"{i}{'深度學習' * 16}.pdf" for i in range(9)]
+    app.file_uploader[0].set_value([(n, data, "application/pdf") for n in names]).run()
+    press(app, "產生練習題")
+    assert [s.value for s in app.subheader] == ["多份講義測驗（共 9 份 PDF）"]
+    listing = next(e for e in app.expander if e.label == "檢視本次出題講義清單（9 份）")
+    assert [t.value for t in listing.text] == names
+    next(r for r in app.radio if r.label == "出題範圍").set_value("指定頁碼").run()
+    press(app, "產生練習題")
+    assert app.subheader[0].value == names[0][:59] + "…"
+    assert names[0].replace(".", r"\.") in [c.value for c in app.caption]
+
+
+def test_question_quality_prompts():
+    from src.prompts import GENERATE
+    from src.reviewer import SOLVE
+
+    for prompt in (GENERATE, SOLVE):
+        assert all(word in prompt for word in ("ISBN", "依據此頁面", "自足", "書目"))
