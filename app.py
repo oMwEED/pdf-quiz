@@ -172,7 +172,7 @@ def byok_settings():
                           key=f"model_choice_{provider}")
     model = choice
     if choice == custom:
-        model = st.text_input(custom, value=draft, key=f"model_id_{provider}").strip()
+        model = st.text_input(custom, value=draft, placeholder="deepseek/deepseek-v4.1-flash-1214 或 z-ai/glm-5.3:free", key=f"model_id_{provider}").strip()
         draft = model
     preferences[provider] = (choice, draft)
     invalid_model = choice == custom and model in ("", custom)

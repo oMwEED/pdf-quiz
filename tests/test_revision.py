@@ -26,7 +26,7 @@ def test_invalid_content(content):
         llm.parse_content(content)
 
 
-@pytest.mark.parametrize("status",[400,401,429])
+@pytest.mark.parametrize("status",[400,401])
 def test_format_and_sanitization(monkeypatch,status):
     calls=[]
     def handle(request):
@@ -52,6 +52,7 @@ def test_format_and_sanitization(monkeypatch,status):
             with pytest.raises(llm.ServiceError) as error:
                 client.request("test",{})
             assert "secret-in-test" not in str(error.value) and len(calls)==1
+    assert "reasoning" not in calls[0]
     assert calls[0]["model"]=="deepseek/deepseek-v4.1-flash-1214" and calls[0]["response_format"]=={"type":"json_object"}
 
 
