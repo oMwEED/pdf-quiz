@@ -1,0 +1,209 @@
+{
+  "questions": [
+    {
+      "id": "q001",
+      "type": "single_choice",
+      "difficulty": "medium",
+      "stem": "哪一個名詞符合這段定義？將全部觀測值加總後除以觀測值個數。",
+      "options": [
+        {
+          "id": "A",
+          "text": "中位數"
+        },
+        {
+          "id": "B",
+          "text": "眾數"
+        },
+        {
+          "id": "C",
+          "text": "全距"
+        },
+        {
+          "id": "D",
+          "text": "平均數"
+        }
+      ],
+      "correct_answer": "D",
+      "explanation": "平均數的定義是將全部觀測值加總後除以觀測值個數。",
+      "source_chunk_id": "p001-c01",
+      "source_page": 1,
+      "evidence_quote": "將全部觀測值加總後除以觀測值個數。"
+    },
+    {
+      "id": "q002",
+      "type": "single_choice",
+      "difficulty": "medium",
+      "stem": "哪一個名詞符合這段定義？排序後位於中間位置的值，偶數筆時取中間兩值的平均。",
+      "options": [
+        {
+          "id": "A",
+          "text": "全距"
+        },
+        {
+          "id": "B",
+          "text": "樣本數"
+        },
+        {
+          "id": "C",
+          "text": "中位數"
+        },
+        {
+          "id": "D",
+          "text": "眾數"
+        }
+      ],
+      "correct_answer": "C",
+      "explanation": "中位數的定義是排序後位於中間位置的值，偶數筆時取中間兩值的平均。",
+      "source_chunk_id": "p002-c01",
+      "source_page": 2,
+      "evidence_quote": "排序後位於中間位置的值，偶數筆時取中間兩值的平均。"
+    },
+    {
+      "id": "q003",
+      "type": "single_choice",
+      "difficulty": "medium",
+      "stem": "哪一個名詞符合這段定義？資料中出現次數最多的值。",
+      "options": [
+        {
+          "id": "A",
+          "text": "平均數"
+        },
+        {
+          "id": "B",
+          "text": "眾數"
+        },
+        {
+          "id": "C",
+          "text": "全距"
+        },
+        {
+          "id": "D",
+          "text": "樣本數"
+        }
+      ],
+      "correct_answer": "B",
+      "explanation": "眾數的定義是資料中出現次數最多的值。",
+      "source_chunk_id": "p003-c01",
+      "source_page": 3,
+      "evidence_quote": "資料中出現次數最多的值。"
+    },
+    {
+      "id": "q004",
+      "type": "single_choice",
+      "difficulty": "medium",
+      "stem": "哪一個名詞符合這段定義？最大值減去最小值。",
+      "options": [
+        {
+          "id": "A",
+          "text": "全距"
+        },
+        {
+          "id": "B",
+          "text": "樣本數"
+        },
+        {
+          "id": "C",
+          "text": "平均數"
+        },
+        {
+          "id": "D",
+          "text": "中位數"
+        }
+      ],
+      "correct_answer": "A",
+      "explanation": "全距的定義是最大值減去最小值。",
+      "source_chunk_id": "p004-c01",
+      "source_page": 4,
+      "evidence_quote": "最大值減去最小值。"
+    },
+    {
+      "id": "q005",
+      "type": "single_choice",
+      "difficulty": "medium",
+      "stem": "哪一個名詞符合這段定義？樣本中觀測值的總個數。",
+      "options": [
+        {
+          "id": "A",
+          "text": "平均數"
+        },
+        {
+          "id": "B",
+          "text": "中位數"
+        },
+        {
+          "id": "C",
+          "text": "眾數"
+        },
+        {
+          "id": "D",
+          "text": "樣本數"
+        }
+      ],
+      "correct_answer": "D",
+      "explanation": "樣本數的定義是樣本中觀測值的總個數。",
+      "source_chunk_id": "p005-c01",
+      "source_page": 5,
+      "evidence_quote": "樣本中觀測值的總個數。"
+    }
+  ],
+  "history": [
+    {
+      "number": 1,
+      "attempt": 0,
+      "stage": "錯字校對",
+      "issues": [
+        {
+          "field": "stem",
+          "original": "名辭",
+          "suggestion": "名詞",
+          "reason": "用字錯誤",
+          "severity": "low"
+        }
+      ],
+      "status": "REVISE",
+      "reason": "低風險文字修正，須完整重驗"
+    },
+    {
+      "number": 1,
+      "attempt": 1,
+      "stage": "錯題與答案審查",
+      "status": "PASS",
+      "reason": "通過全部檢查"
+    },
+    {
+      "number": 2,
+      "attempt": 0,
+      "stage": "錯題與答案審查",
+      "status": "REJECT",
+      "reason": "存在多個合理答案"
+    },
+    {
+      "number": 2,
+      "attempt": 1,
+      "stage": "錯題與答案審查",
+      "status": "PASS",
+      "reason": "通過全部檢查"
+    },
+    {
+      "number": 3,
+      "attempt": 0,
+      "stage": "錯題與答案審查",
+      "status": "PASS",
+      "reason": "通過全部檢查"
+    },
+    {
+      "number": 4,
+      "attempt": 0,
+      "stage": "錯題與答案審查",
+      "status": "PASS",
+      "reason": "通過全部檢查"
+    },
+    {
+      "number": 5,
+      "attempt": 0,
+      "stage": "錯題與答案審查",
+      "status": "PASS",
+      "reason": "通過全部檢查"
+    }
+  ]
+}

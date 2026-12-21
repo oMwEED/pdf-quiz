@@ -1,0 +1,229 @@
+import re
+import streamlit as st
+from collections import Counter
+from src.grading import grade
+from src.demo import DIRECTORY, DemoClient
+from src.llm_client import CompatibleClient, ServiceError, read_settings, DEFAULT_MODEL, OPENROUTER_URL, OPENAI_URL
+from src.repair import generate
+from src.pdf_reader import read_pages
+from src.content_selector import chunks
+
+
+def reset_attempt():
+    state = st.session_state
+    state.answers = {}
+    state.index = 0
+    state.submitted = False
+    state.attempt = state.get("attempt", 0) + 1
+
+
+def labels_for(q):
+    return {o.id: f"{o.id}. {o.text}" if q.type == "single_choice" else o.text for o in q.options}
+
+
+def quality_view(report):
+    history = report.history if report else []
+    with st.expander("品質檢查摘要", expanded=bool(report and report.excluded)):
+        st.text(f"已通過 {len(report.questions) if report else 0} 題　修正 {sum(e['status']=='REVISE' for e in history)} 次　"
+                f"重生 {report.regenerated if report else 0} 次　排除 {report.excluded if report else 0} 題")
+        terminal = {e["number"]: e for e in history}
+        for number, last in terminal.items():
+            previous = [e for e in history if e["number"] == number and e != last]
+            if previous and last["status"] == "PASS":
+                stages = "、".join(dict.fromkeys(e["stage"] for e in previous))
+                st.text(f"第 {number} 題 · {stages}後重新驗證通過")
+        failures = Counter((e["stage"], e["reason"]) for e in terminal.values() if e["status"] != "PASS")
+        for (stage, reason), n in failures.items():
+            suffix = "（已達重試上限）"
+            st.text(f"{stage} · {reason}{suffix} · {n} 題")
+
+
+def quiz_view():
+    state = st.session_state
+    questions = state.quiz.questions
+    st.subheader(state.material)
+    if state.submitted:
+        correct, total, percent = grade(questions, state.answers)
+        st.header("成績與解析")
+        left, right = st.columns(2)
+        left.metric("答對題數", f"{correct} / {total}")
+        right.metric("正確率", f"{percent:.0f}%")
+        st.caption("AI 生成內容，請以教材原文為準")
+        for n, q in enumerate(questions, 1):
+            labels = labels_for(q)
+            with st.container(border=True):
+                status = "答對" if state.answers.get(q.id) == q.correct_answer else "答錯"
+                st.caption(f"第 {n} 題 · {status}")
+                st.text(q.stem)
+                st.text(f"你的答案：{labels.get(state.answers.get(q.id), '未作答')}｜正確答案：{labels[q.correct_answer]}")
+                st.text("解析：" + q.explanation)
+                st.text(f"教材第 {q.source_page} 頁：{q.evidence_quote}")
+        st.button("重新作答", on_click=reset_attempt)
+        if st.button("產生新題目"):
+            state.pop("quality", None)
+            del state.quiz
+            st.rerun()
+        return
+    i = state.index
+    q = questions[i]
+    st.progress((i + 1) / len(questions), text=f"第 {i+1} / {len(questions)} 題")
+    st.caption("單選題" if q.type == "single_choice" else "是非題")
+    st.text(q.stem)
+    options = labels_for(q)
+    saved = state.answers.get(q.id)
+    choice = st.radio("選擇答案", list(options), format_func=lambda key: re.sub(r"([\\\x60*_[\]()<>!|~$])", r"\\\1", options[key]),
+                      index=list(options).index(saved) if saved else None,
+                      key=f"choice_{state.attempt}_{q.id}")
+    if choice:
+        state.answers[q.id] = choice
+    remaining = len(questions) - len(state.answers)
+    if remaining:
+        st.caption(f"尚未作答 {remaining} 題，交卷時將計為答錯。")
+    st.sidebar.caption(f"第 {i+1} 題 · 已作答 {len(state.answers)} / {len(questions)} 題")
+    left, middle, right = st.columns(3)
+    if left.button("上一題", disabled=i == 0):
+        state.index -= 1
+        st.rerun()
+    if middle.button("下一題", disabled=i == len(questions)-1):
+        state.index += 1
+        st.rerun()
+    if right.button("交卷"):
+        state.submitted = True
+        st.rerun()
+
+
+def byok_settings():
+    settings = read_settings()
+    providers = {"OpenRouter": OPENROUTER_URL, "OpenAI": OPENAI_URL}
+    default_url = settings["BASE_URL"].rstrip("/")
+    default_provider = next((name for name, url in providers.items() if url == default_url), "部署端預設")
+    choices = list(providers)
+    if default_provider not in choices:
+        choices.append(default_provider)
+    choices.append("自訂相容端點")
+    provider = st.selectbox("供應商", choices, index=choices.index(default_provider))
+    endpoint = providers.get(provider, default_url)
+    if provider == "自訂相容端點":
+        endpoint = st.text_input("自訂 Base URL", placeholder="https://example.com/v1").strip()
+    key = st.text_input("API Key", type="password", help="僅暫存在本次瀏覽器連線，不會寫入磁碟或記錄，未填亦可直接使用離線展示。").strip()
+    if settings["API_KEY"]:
+        st.caption("已偵測到環境預設金鑰（也可於上方輸入你自己的金鑰覆蓋）")
+    models = ["gpt-4o-mini", "gpt-4.1-mini"] if provider == "OpenAI" else [DEFAULT_MODEL, "openai/gpt-4o-mini", "openai/gpt-4.1-mini"]
+    if provider == default_provider and settings["MODEL"] not in models:
+        models.insert(0, settings["MODEL"])
+    model = st.selectbox("模型", models + ["自訂模型 ID"], index=models.index(settings["MODEL"]) if provider == default_provider else 0)
+    if model == "自訂模型 ID":
+        model = st.text_input("自訂模型 ID").strip()
+    overrides = {}
+    if key:
+        overrides["api_key"] = key
+    if endpoint and endpoint != default_url:
+        overrides["base_url"] = endpoint
+    if model and model != settings["MODEL"]:
+        overrides["model"] = model
+    return overrides, provider == "自訂相容端點" and not endpoint.startswith("https://")
+
+
+def main():
+    st.set_page_config(page_title="AI 智慧練習題生成系統", layout="wide")
+    st.title("AI 智慧練習題生成系統")
+    st.write("上傳講義，依教材練習並查看解析。")
+    with st.sidebar:
+        upload = st.file_uploader("上傳文字型 PDF", type=["pdf"])
+        identity = getattr(upload, "file_id", None)
+        if st.session_state.get("upload_id") != identity:
+            if st.session_state.get("quiz_source") != "demo":
+                st.session_state.pop("quiz", None)
+                st.session_state.pop("quality", None)
+            st.session_state.pop("pages", None)
+            st.session_state.pop("notice", None)
+            st.session_state.upload_id = identity
+        parts = []
+        if upload is not None:
+            try:
+                if "pages" not in st.session_state:
+                    st.session_state.pages = read_pages(upload.getvalue())
+                pages = st.session_state.pages
+                st.write(f"{upload.name} · {len(pages)} 頁 · {sum(map(len, pages))} 字")
+                first, last = 1, len(pages)
+                if st.radio("出題範圍", ["整份講義", "指定頁碼"]) == "指定頁碼":
+                    first = st.number_input("起始頁", 1, len(pages), 1)
+                    last = st.number_input("結束頁", 1, len(pages), len(pages))
+                parts = chunks(pages, first, last)
+            except ValueError as exc:
+                st.error(str(exc))
+        kind = st.selectbox("題型", ["單選題", "是非題", "混合"])
+        level = st.selectbox("難度", ["簡單", "普通", "困難"], index=1)
+        count = st.selectbox("題數", [5, 10, 15, 20])
+        with st.expander("API 與模型設定（BYOK）"):
+            overrides, invalid_url = byok_settings()
+        job = st.session_state.get("job")
+        start = st.button("產生練習題", disabled=not parts or bool(job))
+        demo = st.button("使用離線展示教材", disabled=bool(job), help="固定統計學 PDF 與模擬模型，5 題普通單選題。")
+    if (start or demo) and not job:
+        st.session_state.job = "demo" if demo else "live"
+        st.session_state.pop("notice", None)
+        st.rerun()
+    if upload is None and not job and "quiz" not in st.session_state:
+        st.info("尚未上傳講義")
+    if st.session_state.get("quiz_source") == "demo" and "quiz" in st.session_state:
+        st.sidebar.info("目前使用離線展示教材")
+    if "quiz" not in st.session_state and not job:
+        st.subheader("操作步驟")
+        st.write("1. 上傳文字型 PDF 並選擇頁碼。\n2. 設定題型、難度及題數，再產生題目。\n3. 逐題作答，交卷查看解析。")
+    if parts and "quiz" not in st.session_state:
+        st.subheader("教材擷取摘要")
+        st.text(f"共 {len(pages)} 頁 · 選取第 {first} 至 {last} 頁 · {len(parts)} 個文字區塊")
+        st.text(parts[0].text[:180])
+        st.caption("每題擷取一段教材，長講義可能僅涵蓋部分內容。產生及審查會呼叫模型並可能產生費用。")
+    if job:
+        demo = job == "demo"
+        # Consume the request before external calls so interrupted reruns cannot replay it.
+        del st.session_state.job
+        status = st.empty()
+        def progress(number, total, stage, report):
+            status.progress((number-1)/total, text=f"正在產生與審查第 {number} / {total} 題：{stage} · 已通過 {len(report.questions)} 題")
+        try:
+            if not demo and (upload is None or not parts):
+                raise ServiceError("請先上傳可讀取的講義並確認頁碼。")
+            if not demo and invalid_url:
+                raise ServiceError("請填入完整的 HTTPS 自訂端點網址。")
+            if demo:
+                pages = read_pages((DIRECTORY / "statistics.pdf").read_bytes())
+                parts = chunks(pages, 1, len(pages))
+                kind, level, count = "單選題", "普通", 5
+            result = generate(DemoClient() if demo else CompatibleClient(**overrides), parts,
+                              {"單選題":"single_choice","是非題":"true_false","混合":"mixed"}[kind],
+                              {"簡單":"easy","普通":"medium","困難":"hard"}[level], count, on_progress=progress)
+            st.session_state.quality = result
+            st.session_state.quiz_source = "demo" if demo else "upload"
+            if result.excluded:
+                st.session_state.pop("quiz", None)
+                st.session_state.notice = f"通過 {len(result.questions)} 題，缺少 {result.excluded} 題。請調整頁碼或重新產生。"
+            else:
+                st.session_state.quiz = result
+                st.session_state.material = "離線展示 · 統計學入門（模擬模型）" if demo else upload.name
+                reset_attempt()
+        except ServiceError as exc:
+            st.session_state.notice = str(exc)
+        except Exception:
+            st.session_state.notice = "處理未完成，請重新嘗試或聯絡管理者。"
+        finally:
+            status.empty()
+        st.rerun()
+    if st.session_state.get("notice"):
+        st.warning(st.session_state.notice)
+    quality_view(st.session_state.get("quality"))
+    if "quiz" in st.session_state:
+        result = st.session_state.quiz
+        st.caption(f"品質檢查完成 · 通過 {len(result.questions)} 題 · 修正 {sum(e['status']=='REVISE' for e in result.history)} 次 · 重生 {result.regenerated} 次")
+        quiz_view()
+    elif upload is None:
+        st.write("選擇講義與出題條件，完成練習後即可查看教材依據。")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        st.error("畫面暫時無法載入，請重新整理後再試。")
