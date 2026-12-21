@@ -15,7 +15,7 @@ def slots(parts, kind, level, count):
         source_index = i % len(sources)
         group = sources[source_index]
         quota = (count - 1 - source_index) // len(sources) + 1
-        selected = ("single_choice", "true_false")[i % 2] if kind == "mixed" else kind
+        selected = ("single_choice", "true_false", "multiple_choice")[i % 3] if kind == "mixed" else kind
         yield select_chunk(group, i // len(sources), quota), selected, level, i + 1
 
 

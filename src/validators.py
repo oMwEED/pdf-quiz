@@ -7,8 +7,23 @@ def normalize(text):
     return re.sub(fr"(?<=[{cjk}])\s+(?=[{cjk}])", "", " ".join(text.split()))
 
 
+def multiple_answers(value):
+    if isinstance(value, str):
+        value = list(re.sub(r"[、,，;/\s]", "", value))
+    if not isinstance(value, list) or any(
+        not isinstance(item, str) or item.strip().upper() not in ("A", "B", "C", "D") for item in value
+    ):
+        raise ValueError("多選答案限 A/B/C/D，請回傳正確選項代號陣列")
+    answers = sorted({item.strip().upper() for item in value})
+    if not 2 <= len(answers) <= 4:
+        raise ValueError("多選題需要 2～4 個不同正解")
+    return answers
+
+
 def validate(raw, chunk, kind, level, previous):
     if isinstance(raw, dict):
+        if kind == "multiple_choice":
+            raw = dict(raw, correct_answer=multiple_answers(raw.get("correct_answer")))
         reported = raw.get("source_file")
         if reported is None or (isinstance(reported, str) and not reported.strip()):
             raw = dict(raw, source_file=chunk.source_file)
@@ -21,8 +36,8 @@ def validate(raw, chunk, kind, level, previous):
     q = Question.model_validate(raw)
     ids = [o.id for o in q.options]
     labels = [normalize(o.text) for o in q.options]
-    expected = ["A", "B", "C", "D"] if kind == "single_choice" else ["正確", "錯誤"]
-    if q.type != kind or q.difficulty != level or ids != expected or q.correct_answer not in ids:
+    expected = ["A", "B", "C", "D"] if kind != "true_false" else ["正確", "錯誤"]
+    if q.type != kind or q.difficulty != level or ids != expected or (kind != "multiple_choice" and q.correct_answer not in ids):
         raise ValueError("題型、難度、選項或答案格式不符")
     if len(set(labels)) != len(ids) or (kind == "true_false" and labels != expected):
         raise ValueError("選項重複或是非選項不符")

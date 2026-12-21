@@ -38,6 +38,8 @@ class Reviewed(Fake):
             assert "correct_answer" not in data and "explanation" not in data
             answer = data["options"][0]["id"]
             supported = {"multi": ["A","B"], "none": [], "wrong": ["B"], "changed": ["A","B"]}.get(self.fault, [answer])
+            if data["type"] == "multiple_choice":
+                supported = ["C", "A"]
             return dict(supported=supported, clear=True, reason="依據教材")
         assert instruction == EXPLAIN
         return dict(consistent=self.fault != "explanation", reason="解析核對")

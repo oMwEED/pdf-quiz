@@ -35,7 +35,7 @@ def corrected(q, issues, chunk, retained=None):
         target, key = raw, issue.field
         if key not in ("stem", "explanation"):
             match = re.fullmatch(r"options\.([ABCD])\.text", key)
-            if not match or q.type != "single_choice":
+            if not match or q.type == "true_false":
                 return None
             target, key = raw["options"]["ABCD".index(match[1])], "text"
         if target[key].count(old) != 1:

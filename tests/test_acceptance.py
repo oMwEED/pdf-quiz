@@ -8,15 +8,15 @@ from test_pdf_reader import pdf_bytes
 
 
 @pytest.mark.parametrize("count",[5,10,15,20])
-@pytest.mark.parametrize("kind",["single_choice","true_false","mixed"])
+@pytest.mark.parametrize("kind",["single_choice","true_false","multiple_choice","mixed"])
 @pytest.mark.parametrize("level",["easy","medium","hard"])
 def test_all_settings(count, kind, level):
     parts = chunks(read_pages(pdf_bytes("First source material", "Another chapter")),1,2)
     result = generate(Reviewed(), parts, kind, level, count)
     assert len(result.questions) == count
-    expected = {"single_choice", "true_false"} if kind == "mixed" else {kind}
+    expected = {"single_choice", "true_false", "multiple_choice"} if kind == "mixed" else {kind}
     assert {q.type for q in result.questions} == expected
-    assert all(len(q.options) == (4 if q.type=="single_choice" else 2) for q in result.questions)
+    assert all(len(q.options) == (4 if q.type!="true_false" else 2) for q in result.questions)
     assert len({q.id for q in result.questions}) == count
     assert {q.difficulty for q in result.questions} == {level}
     assert result.questions[-1].source_page == 2

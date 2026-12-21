@@ -8,10 +8,10 @@ from test_pdf_reader import pdf_bytes
 class Fake:
     def request(self, instruction, data):
         source = data["source"]
-        ids = ["A", "B", "C", "D"] if data["type"] == "single_choice" else ["正確", "錯誤"]
+        ids = ["A", "B", "C", "D"] if data["type"] != "true_false" else ["正確", "錯誤"]
         return dict(id=str(data["number"]), type=data["type"], difficulty=data["difficulty"],
                     stem=f"教材概念第 {data['number']} 題", options=[dict(id=i, text=i) for i in ids],
-                    correct_answer=ids[0], explanation="依據教材原文。", source_chunk_id=source["id"],
+                    correct_answer=["A", "C"] if data["type"] == "multiple_choice" else ids[0], explanation="依據教材原文。", source_chunk_id=source["id"],
                     source_page=source["page"], evidence_quote=source["text"])
 
 

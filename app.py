@@ -2,7 +2,7 @@ import re
 from hashlib import sha256
 import streamlit as st
 from collections import Counter
-from src.grading import grade
+from src.grading import grade, is_correct
 from src.demo import DIRECTORY, DemoClient
 from src.llm_client import CompatibleClient, ServiceError, read_settings, DEFAULT_MODEL, OPENROUTER_URL, OPENAI_URL
 from src.repair import generate
@@ -30,6 +30,9 @@ def parse_pages(value, length):
 
 def reset_attempt():
     state = st.session_state
+    for key in list(state):
+        if key.startswith("multi_choice_"):
+            del state[key]
     state.answers = {}
     state.index = 0
     state.submitted = False
@@ -37,7 +40,13 @@ def reset_attempt():
 
 
 def labels_for(q):
-    return {o.id: f"{o.id}. {o.text}" if q.type == "single_choice" else o.text for o in q.options}
+    return {o.id: f"{o.id}. {o.text}" if q.type != "true_false" else o.text for o in q.options}
+
+
+def answer_label(labels, answer):
+    if isinstance(answer, list):
+        return "、".join(labels[key] for key in answer) or "未作答"
+    return labels.get(answer, "未作答")
 
 
 def quality_view(report):
@@ -71,10 +80,10 @@ def quiz_view():
         for n, q in enumerate(questions, 1):
             labels = labels_for(q)
             with st.container(border=True):
-                status = "答對" if state.answers.get(q.id) == q.correct_answer else "答錯"
+                status = "答對" if is_correct(q, state.answers.get(q.id)) else "答錯"
                 st.caption(f"第 {n} 題 · {status}")
                 st.text(q.stem)
-                st.text(f"你的答案：{labels.get(state.answers.get(q.id), '未作答')}｜正確答案：{labels[q.correct_answer]}")
+                st.text(f"你的作答：{answer_label(labels, state.answers.get(q.id))}｜正確答案：{answer_label(labels, q.correct_answer)}")
                 st.text("解析：" + q.explanation)
                 if q.source_file:
                     st.text(f"來源：{q.source_file} · 第 {q.source_page} 頁")
@@ -84,21 +93,32 @@ def quiz_view():
         st.button("重新作答", on_click=reset_attempt)
         if st.button("產生新題目"):
             state.pop("quality", None)
+            reset_attempt()
             del state.quiz
             st.rerun()
         return
     i = state.index
     q = questions[i]
     st.progress((i + 1) / len(questions), text=f"第 {i+1} / {len(questions)} 題")
-    st.caption("單選題" if q.type == "single_choice" else "是非題")
+    st.caption({"multiple_choice": "多選題（複選，請勾選所有正確選項）",
+                "single_choice": "單選題", "true_false": "是非題"}[q.type])
     st.text(q.stem)
     options = labels_for(q)
     saved = state.answers.get(q.id)
-    choice = st.radio("選擇答案", list(options), format_func=lambda key: re.sub(r"([\\\x60*_[\]()<>!|~$])", r"\\\1", options[key]),
-                      index=list(options).index(saved) if saved else None,
-                      key=f"choice_{state.attempt}_{q.id}")
+    if q.type == "multiple_choice":
+        choice = []
+        for key, label in options.items():
+            if st.checkbox(escape_markdown(label), value=key in (saved or []),
+                           key=f"multi_choice_{state.attempt}_{q.id}_{key}"):
+                choice.append(key)
+    else:
+        choice = st.radio("選擇答案", list(options), format_func=lambda key: re.sub(r"([\\\x60*_[\]()<>!|~$])", r"\\\1", options[key]),
+                          index=list(options).index(saved) if saved else None,
+                          key=f"choice_{state.attempt}_{q.id}")
     if choice:
         state.answers[q.id] = choice
+    else:
+        state.answers.pop(q.id, None)
     remaining = len(questions) - len(state.answers)
     if remaining:
         st.caption(f"尚未作答 {remaining} 題，交卷時將計為答錯。")
@@ -187,7 +207,7 @@ def main():
                 parts = document_chunks(documents, selected, numbers)
             except ValueError as exc:
                 st.error(escape_markdown(str(exc)))
-        kind = st.selectbox("題型", ["單選題", "是非題", "混合"])
+        kind = st.selectbox("題型", ["單選題", "是非題", "多選題", "混合題型"])
         level = st.selectbox("難度", ["簡單", "普通", "困難"], index=1)
         count = st.selectbox("題數", [5, 10, 15, 20])
         with st.expander("API 與模型設定（BYOK）"):
@@ -234,7 +254,7 @@ def main():
                 parts = chunks(pages, 1, len(pages))
                 kind, level, count = "單選題", "普通", 5
             result = generate(DemoClient() if demo else CompatibleClient(**overrides), parts,
-                              {"單選題":"single_choice","是非題":"true_false","混合":"mixed"}[kind],
+                              {"單選題":"single_choice","是非題":"true_false","多選題":"multiple_choice","混合題型":"mixed"}[kind],
                               {"簡單":"easy","普通":"medium","困難":"hard"}[level], count, on_progress=progress)
             st.session_state.quality = result
             st.session_state.quiz_source = "demo" if demo else "upload"
