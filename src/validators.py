@@ -2,6 +2,17 @@ import re
 from .schemas import Question
 
 
+class UnclearQuestion(ValueError):
+    pass
+
+
+_TITLE_METADATA = re.compile(
+    r"章節標題的(?:字面)?組成|作為章節主題名稱時|此章節主題名稱為|"
+    r"標題[「『][^」』]{1,80}[」』]呈現的資訊|[」』]是章序標示|"
+    r"(?:章名|章節標題|主題名稱)(?:中)?包含.{1,50}(?:兩個詞|字詞)"
+)
+
+
 def normalize(text):
     cjk = r"\u3400-\u9fff\u3000-\u303f，。！？；：「」『』（）、《》"
     return re.sub(fr"(?<=[{cjk}])\s+(?=[{cjk}])", "", " ".join(text.split()))
@@ -41,6 +52,8 @@ def validate(raw, chunk, kind, level, previous):
         raise ValueError("題型、難度、選項或答案格式不符")
     if len(set(labels)) != len(ids) or (kind == "true_false" and labels != expected):
         raise ValueError("選項重複或是非選項不符")
+    if any(_TITLE_METADATA.search(text) for text in [normalize(q.stem), *labels]):
+        raise UnclearQuestion("題目僅考章節標題的字面組成，請改考實質知識概念。")
     if normalize(q.stem) in {normalize(s) for s in previous}:
         raise ValueError("題目重複")
     if len("".join(q.evidence_quote.split())) < min(4, len("".join(chunk.text.split()))):

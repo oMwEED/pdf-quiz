@@ -44,7 +44,7 @@ _NON_CORE_HEADING = re.compile(
 _CITATION = re.compile(r"https?://\S+|ISBN[\s:\dXx-]*|(?:旗標|歐萊禮)\s*[A-Z]?\d*", re.I)
 
 
-def is_low_value_chunk(chunk):
+def _is_noise(chunk):
     lines = [line.strip() for line in chunk.text.splitlines() if line.strip()]
     content = [line for line in lines if not line.isdecimal()]
     if not content or _NON_CORE_HEADING.match(content[0]):
@@ -61,6 +61,35 @@ def is_low_value_chunk(chunk):
         sum(c.isalpha() for c in _CITATION.sub("", line)) < 60 for line in content
     )
     return all_entries or (len(citation_lines) * 2 >= len(content) and letters < 80)
+
+
+_CHAPTER = re.compile(
+    r"^(?:第\s*[零〇一二三四五六七八九十百千兩\d ]+\s*[章節]|"
+    r"(?:chapter|section|unit|part)\s+(?:\d+|[ivxlcdm]+)\b)", re.I,
+)
+
+
+def _chapter_cover(chunk):
+    lines = [line.strip() for line in chunk.text.splitlines() if line.strip() and not line.strip().isdecimal()]
+    if not lines or not _CHAPTER.match(lines[0]):
+        return False
+    # A section heading can introduce a real lesson on the same page.
+    body = _CITATION.sub("", "\n".join(lines[1:]))
+    return (sum(c.isalpha() for c in body) < 120
+            and not re.search(r"[。！？；]|[a-z]{3,}[.!?](?:\s|$)", body))
+
+
+def is_low_value_chunk(chunk):
+    return (_is_noise(chunk) or _chapter_cover(chunk)
+            or sum(c.isalpha() for c in _CITATION.sub("", chunk.text)) < 50)
+
+
+def teaching_chunks(group):
+    substantial = [part for part in group if not is_low_value_chunk(part)]
+    if substantial:
+        return substantial
+    short_lessons = [part for part in group if not _is_noise(part) and not _chapter_cover(part)]
+    return short_lessons or [part for part in group if not _is_noise(part)] or group
 
 
 def select_chunk(parts, index, count):

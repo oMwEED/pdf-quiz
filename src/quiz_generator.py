@@ -1,6 +1,6 @@
 from dataclasses import asdict
 
-from .content_selector import is_low_value_chunk, select_chunk
+from .content_selector import teaching_chunks, select_chunk
 from .llm_client import Client
 from .prompts import GENERATE
 from .schemas import Question
@@ -10,7 +10,7 @@ def source_groups(parts):
     groups = {}
     for part in parts:
         groups.setdefault(part.source_file, []).append(part)
-    return {name: [part for part in group if not is_low_value_chunk(part)] or group
+    return {name: teaching_chunks(group)
             for name, group in groups.items()}
 
 

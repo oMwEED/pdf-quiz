@@ -2,8 +2,8 @@ from dataclasses import dataclass, field
 from pydantic import ValidationError
 from .proofreader import corrected, proofread
 from .quiz_generator import candidate, scheduled_slots, source_groups
-from .reviewer import UnclearQuestion, review
-from .validators import validate
+from .reviewer import review
+from .validators import UnclearQuestion, validate
 
 
 @dataclass
@@ -65,7 +65,9 @@ def generate(client, parts, kind, level, count, progress=lambda stage, report: N
                 # Allow one correction on the original source before switching.
                 if attempt == 1 or isinstance(exc, UnclearQuestion):
                     group = groups[chunk.source_file]
-                    chunk = group[(group.index(chunk) + 1) % len(group)]
+                    start = group.index(chunk) + 1
+                    following = group[start:] + group[:start]
+                    chunk = next((part for part in following if part.page != chunk.page), following[0])
             finally:
                 report.history.append(event)
         else:
