@@ -147,3 +147,32 @@ def test_paragraph_sentence_and_overlong():
     pieces=[p.text for p in chunks([text],1,1,8)]
     assert pieces[:2]==["第一段。","第二段！第三段？"]
     assert all(len(p)<=8 for p in pieces)
+
+@pytest.mark.parametrize("model_id", [
+    "deepseek/deepseek-v4.1-flash-1214", "google/gemini-2.5-flash", "qwen/qwen3-32b:free",
+])
+def test_custom_model_transport(monkeypatch, model_id):
+    calls = []
+
+    def handle(request):
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return httpx.Response(422, json={"error": "response_format: extra inputs are not permitted"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": [
+            {"type": "text", "text": "{}"}
+        ]}}]})
+
+    factory = openai.OpenAI
+    monkeypatch.setattr(llm, "OpenAI", lambda **kw: factory(
+        **kw, http_client=httpx.Client(transport=httpx.MockTransport(handle))))
+    client = llm.CompatibleClient(api_key="test", model=model_id)
+    with client.api:
+        assert client.request("test", {}) == {}
+    assert [call["model"] for call in calls] == [model_id, model_id]
+    assert "response_format" not in calls[1]
+
+
+@pytest.mark.parametrize("model_id", [" ", "自訂模型 ID"])
+def test_invalid_explicit_model(model_id):
+    with pytest.raises(llm.ServiceError, match="請輸入自訂模型 ID"):
+        llm.CompatibleClient(api_key="test", model=model_id)

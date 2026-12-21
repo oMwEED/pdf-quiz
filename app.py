@@ -164,17 +164,28 @@ def byok_settings():
     models = ["gpt-4o-mini", "gpt-4.1-mini"] if provider == "OpenAI" else [DEFAULT_MODEL, "openai/gpt-4o-mini", "openai/gpt-4.1-mini"]
     if provider == default_provider and settings["MODEL"] not in models:
         models.insert(0, settings["MODEL"])
-    model = st.selectbox("模型", models + ["自訂模型 ID"], index=models.index(settings["MODEL"]) if provider == default_provider else 0)
-    if model == "自訂模型 ID":
-        model = st.text_input("自訂模型 ID").strip()
+    custom = "自訂模型 ID"
+    options = list(dict.fromkeys(models + [custom]))
+    preferences = st.session_state.setdefault("model_preferences", {})
+    previous, draft = preferences.get(provider, (settings["MODEL"] if provider == default_provider else models[0], ""))
+    choice = st.selectbox("模型", options, index=options.index(previous) if previous in options else 0,
+                          key=f"model_choice_{provider}")
+    model = choice
+    if choice == custom:
+        model = st.text_input(custom, value=draft, key=f"model_id_{provider}").strip()
+        draft = model
+    preferences[provider] = (choice, draft)
+    invalid_model = choice == custom and model in ("", custom)
+    if invalid_model:
+        st.warning("請輸入自訂模型 ID，例如 qwen/qwen3-32b:free。")
     overrides = {}
     if key:
         overrides["api_key"] = key
     if endpoint and endpoint != default_url:
         overrides["base_url"] = endpoint
-    if model and model != settings["MODEL"]:
+    if choice == custom or model != settings["MODEL"]:
         overrides["model"] = model
-    return overrides, provider == "自訂相容端點" and not endpoint.startswith("https://")
+    return overrides, invalid_model, provider == "自訂相容端點" and not endpoint.startswith("https://")
 
 
 def main():
@@ -213,7 +224,7 @@ def main():
                             raise ValueError("請確認起迄頁碼。")
                         numbers = range(first, last + 1)
                     else:
-                        numbers = parse_pages(st.text_input("頁碼範圍（例如 1-3, 5）", "1"), length)
+                        numbers = parse_pages(st.text_input("頁碼範圍（例如 1-3, 5）", "1", key=f"page_spec_{selected}"), length)
                 parts = document_chunks(documents, selected, numbers)
             except ValueError as exc:
                 st.error(escape_markdown(str(exc)))
@@ -221,11 +232,11 @@ def main():
         level = st.selectbox("難度", ["簡單", "普通", "困難"], index=1)
         count = st.selectbox("題數", [5, 10, 15, 20])
         with st.expander("API 與模型設定（BYOK）"):
-            overrides, invalid_url = byok_settings()
+            overrides, invalid_model, invalid_url = byok_settings()
         job = st.session_state.get("job")
         start = st.button("產生練習題", disabled=not parts or bool(job))
         demo = st.button("使用離線展示教材", disabled=bool(job), help="固定統計學 PDF 與模擬模型，5 題普通單選題。")
-    if (start or demo) and not job:
+    if (demo or (start and not invalid_model)) and not job:
         st.session_state.job = "demo" if demo else "live"
         st.session_state.pop("notice", None)
         st.rerun()
@@ -236,16 +247,23 @@ def main():
     if "quiz" not in st.session_state and not job:
         st.subheader("操作步驟")
         st.write("1. 上傳文字型 PDF 並選擇頁碼。\n2. 設定題型、難度及題數，再產生題目。\n3. 逐題作答，交卷查看解析。")
-    if parts and "quiz" not in st.session_state:
+    if parts and "quiz" not in st.session_state and not job:
         st.subheader("教材擷取摘要")
-        st.text(f"共 {len(documents)} 份講義 · {len(parts)} 個文字區塊")
         if selected is not None:
             page_label = (f"{numbers.start} 至 {numbers.stop - 1}" if isinstance(numbers, range)
                           else "、".join(map(str, numbers)))
             st.text(f"出題範圍：{selected} · 第 {page_label} 頁")
-        for name, pages in documents.items():
-            st.text(f"{name} · {len(pages)} 頁")
-        st.text(parts[0].text[:180])
+            st.text(f"選取 {len(numbers)} 頁 · {len(parts)} 個文字區塊")
+        elif len(documents) == 1:
+            name, pages = next(iter(documents.items()))
+            st.text(f"{name} · 全部 {len(pages)} 頁 · {len(parts)} 個文字區塊")
+        else:
+            total_pages = sum(map(len, documents.values()))
+            st.text(f"共 {len(documents)} 份講義 · 合計 {total_pages} 頁 · {len(parts)} 個文字區塊")
+            counts = Counter(part.source_file for part in parts)
+            with st.expander("各講義擷取明細"):
+                for name, pages in documents.items():
+                    st.text(f"{name} · {len(pages)} 頁 · {counts[name]} 個文字區塊")
         st.caption("每題擷取一段教材，長講義可能僅涵蓋部分內容。產生及審查會呼叫模型並可能產生費用。")
     if job:
         demo = job == "demo"

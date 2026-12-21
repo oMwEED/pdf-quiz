@@ -88,7 +88,9 @@ class CompatibleClient:
             key = settings["API_KEY"]
         if not key:
             raise ServiceError("請輸入此端點的 API Key（API_KEY），或改用離線展示教材。")
-        self.model = (model or "").strip() or settings["MODEL"]
+        self.model = settings["MODEL"] if model is None else model.strip()
+        if self.model in ("", "自訂模型 ID"):
+            raise ServiceError("請輸入自訂模型 ID。")
         self.api = OpenAI(api_key=key, base_url=endpoint, timeout=40, max_retries=0)
 
     def request(self, instruction, data):
@@ -101,13 +103,18 @@ class CompatibleClient:
                 result = self.api.chat.completions.create(**params, response_format={"type":"json_object"})
             except APIStatusError as error:
                 message = str(error).lower()
-                if (error.status_code not in (400, 422) or not any(p in message for p in ("response_format", "json_object"))
-                        or not any(word in message for word in ("unsupported","not support","unknown","unrecognized","not permitted","not allowed"))):
+                if (error.status_code not in (400, 404, 422) or not any(p in message for p in ("response_format", "json_object"))
+                        or not any(word in message for word in ("unsupported","not support","unknown","unrecognized","not permitted","not allowed","extra inputs","unexpected","not available"))):
                     raise
                 result = self.api.chat.completions.create(**params)
         except (OpenAIError, httpx.HTTPError, ValueError):
             raise ServiceError("模型服務無法完成請求，請檢查連線、模型、金鑰或額度後重試。") from None
         try:
-            return parse_content(result.choices[0].message.content)
+            content = result.choices[0].message.content
+            if isinstance(content, list):
+                content = "".join(part["text"] for part in content
+                                  if isinstance(part, dict) and part.get("type") == "text"
+                                  and isinstance(part.get("text"), str))
+            return parse_content(content)
         except (TypeError, ValueError, IndexError, AttributeError) as exc:
             raise InvalidReply("模型未回傳有效 JSON 物件。") from exc

@@ -83,3 +83,37 @@ def test_upload_without_key(monkeypatch):
     next(b for b in app.button if b.label == "產生練習題").click().run()
     assert any("API Key" in item.value and "離線展示" in item.value for item in app.warning)
     assert not app.exception
+
+@pytest.mark.parametrize("model_id", [
+    "deepseek/deepseek-v4.1-flash-1214", "google/gemini-2.5-flash", "qwen/qwen3-32b:free",
+])
+def test_custom_model_click_and_provider_roundtrip(monkeypatch, model_id):
+    from streamlit.testing.v1 import AppTest
+    from src.demo import DIRECTORY, DemoClient
+
+    monkeypatch.setenv("BASE_URL", llm_client.OPENROUTER_URL)
+    monkeypatch.setenv("MODEL", "server/model")
+    calls = []
+    def create(**settings):
+        calls.append(settings)
+        return DemoClient()
+
+    monkeypatch.setattr(llm_client, "CompatibleClient", create)
+    app = AppTest.from_file("../app.py").run()
+    def widget(group, label):
+        return next(item for item in group if item.label == label)
+
+    app.file_uploader[0].upload("lesson.pdf", (DIRECTORY / "statistics.pdf").read_bytes(), "application/pdf").run()
+    widget(app.selectbox, "模型").select("自訂模型 ID").run()
+    widget(app.button, "產生練習題").click().run()
+    assert any("請輸入自訂模型 ID" in w.value for w in app.warning)
+    assert calls == []
+    widget(app.text_input, "自訂模型 ID").input(model_id)
+    widget(app.button, "產生練習題").click().run()
+    assert calls == [{"model": model_id}]
+    widget(app.selectbox, "供應商").select("OpenAI").run()
+    widget(app.selectbox, "模型").select("自訂模型 ID").run()
+    widget(app.text_input, "自訂模型 ID").input("other-model").run()
+    widget(app.selectbox, "供應商").select("OpenRouter").run()
+    assert widget(app.text_input, "自訂模型 ID").value == model_id
+    assert not app.exception

@@ -67,6 +67,15 @@ def test_multi_ui(monkeypatch):
     app.file_uploader[0].set_value(files).run()
     lines = [item.value for item in app.text]
     assert any("共 2 份講義" in line for line in lines)
+    docs = pdf_reader.read_documents(inputs())
+    parts = document_chunks(docs)
+    assert parts[0].text[:180] not in lines
+    assert any("涵蓋部分內容" in c.value and "費用" in c.value for c in app.caption)
+    details = next(e for e in app.expander if e.label == "各講義擷取明細")
+    assert [t.value for t in details.text] == [
+        f"{name} · {len(pages)} 頁 · {sum(p.source_file == name for p in parts)} 個文字區塊"
+        for name, pages in docs.items()
+    ]
     for name, *_ in files:
         assert any(line.startswith(name + " · ") for line in lines)
     press(app, "產生練習題")
@@ -84,6 +93,12 @@ def test_multi_ui(monkeypatch):
     next(s for s in app.selectbox if s.label == "選擇講義").set_value(files[0][0]).run()
     next(t for t in app.text_input if "頁碼範圍" in t.label).set_value("1-2, 5").run()
     assert "出題範圍：statistics.pdf · 第 1、2、5 頁" in [t.value for t in app.text]
+    assert not any(files[1][0] in t.value or "共 2 份講義" in t.value for t in app.text)
+    next(s for s in app.selectbox if s.label == "選擇講義").set_value(files[1][0]).run()
+    assert next(t for t in app.text_input if "頁碼範圍" in t.label).value == "1"
+    assert not app.error
+    next(s for s in app.selectbox if s.label == "選擇講義").set_value(files[0][0]).run()
+    next(t for t in app.text_input if "頁碼範圍" in t.label).set_value("1-2, 5").run()
     press(app, "產生練習題")
     assert {q.source_page for q in app.session_state.quiz.questions} == {1, 2, 5}
     assert {q.source_file for q in app.session_state.quiz.questions} == {files[0][0]}
@@ -146,3 +161,27 @@ def test_question_quality_prompts():
 
     for prompt in (GENERATE, SOLVE):
         assert all(word in prompt for word in ("ISBN", "依據此頁面", "自足", "書目"))
+
+
+def test_generation_hides_extraction_summary(monkeypatch):
+    import streamlit as st
+    from src import llm_client
+    from test_repair_pipeline import Reviewed
+    from test_ui_revision import press, start
+
+    app = start()
+    name, data = inputs()[0]
+    app.file_uploader[0].upload(name, data, "application/pdf").run()
+    assert any(s.value == "教材擷取摘要" for s in app.subheader)
+    headings = []
+    subheader = st.subheader
+
+    def record_heading(text, **kwargs):
+        headings.append(text)
+        return subheader(text, **kwargs)
+
+    monkeypatch.setattr(st, "subheader", record_heading)
+    monkeypatch.setattr(llm_client, "CompatibleClient", Reviewed)
+    press(app, "產生練習題")
+    assert app.session_state.quiz.questions
+    assert "教材擷取摘要" not in headings
